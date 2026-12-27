@@ -1,0 +1,88 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: LambdaCoin application-credit ledger (not a public cryptocurrency).
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional email for ledger-integrity notifications.
+  ReservedConcurrency:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    MaxValue: 20
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 10
+    MemorySize: 256
+    Architectures: [arm64]
+
+Resources:
+  LedgerTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+      DeletionProtectionEnabled: true
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 5
+        ThrottlingRateLimit: 2
+
+  LedgerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: lambdacoin.lambda_handler
+      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      Environment:
+        Variables:
+          LEDGER_TABLE: !Ref LedgerTable
+          MAX_MINT_CREDITS: '1'
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LedgerTable
+      Events:
+        LedgerApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /
+            Method: POST
+        StreamAudit:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt LedgerTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 1
+            MaximumRetryAttempts: 2
+            Enabled: true
+
+Outputs:
+  ApiUrl:
+    Description: HTTP API endpoint; protect with an authorizer before production use.
+    Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.amazonaws.com/'
+  LedgerTableName:
+    Value: !Ref LedgerTable

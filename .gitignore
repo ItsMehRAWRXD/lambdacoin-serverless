@@ -1,0 +1,15 @@
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+.aws-sam/
+.sam/
+*.py[cod]
+.env
+.env.*
+!.env.example
+samconfig.toml
+out.json
+.DS_Store
